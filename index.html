@@ -2,8 +2,278 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>websplat · area planner</title>
+
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+Condensed:wght@400;600&display=swap" rel="stylesheet">
+
         <style>
             body { margin: 0; overflow: hidden; }
+
+            /* =====================================================
+               websplat UI: Technical / field instrument
+               See DESIGN.md. main.js is never edited for styling;
+               this layers over the inline styles it sets.
+               ===================================================== */
+
+            :root {
+                --ink: rgba(14, 16, 18, 0.88);
+                --ink-solid: #0E1012;
+                --paper: #E9E6DF;
+                --dim: #8B9096;
+                --rule: rgba(233, 230, 223, 0.12);
+                --outline: rgba(233, 230, 223, 0.30);
+                --signal: #FF5F1F;
+                --laser: #35D0C8;
+
+                --mono: "IBM Plex Mono", monospace;
+                --sans: "IBM Plex Sans Condensed", sans-serif;
+            }
+
+            /* ---------- Base button: secondary (outline) ---------- */
+
+            button {
+                font-family: var(--mono);
+                font-weight: 600;
+                font-size: 11px;
+                text-transform: uppercase;
+                letter-spacing: 0.08em;
+                color: var(--paper);
+                background: transparent;
+                border: 1px solid var(--outline);
+                border-radius: 2px;
+                padding: 4px 8px;
+                cursor: pointer;
+                transition: background-color 0.12s, border-color 0.12s, color 0.12s;
+            }
+            button:hover {
+                border-color: var(--paper);
+                background: rgba(233, 230, 223, 0.06);
+            }
+            button:active { transform: translateY(1px); }
+            button:focus-visible {
+                outline: 1px solid var(--paper);
+                outline-offset: 2px;
+            }
+
+            /* ---------- Enter AR / Enter VR (bottom bar from main.js) ---------- */
+
+            body > div:has(> button):not(:has(input)) {
+                gap: 8px !important;
+                padding: 8px;
+                background: var(--ink);
+                border-radius: 2px;
+                box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+            }
+            body > div:has(> button):not(:has(input)) > button {
+                font-size: 13px !important;
+                padding: 16px 32px !important;
+            }
+            /* Enter AR = primary */
+            body > div:has(> button):not(:has(input)) > button:first-child {
+                background: var(--signal);
+                border-color: var(--signal);
+                color: var(--ink-solid);
+            }
+            body > div:has(> button):not(:has(input)) > button:first-child:hover {
+                background: #ff7440;
+                border-color: #ff7440;
+            }
+
+            /* ---------- Mesh panel (top-left, from main.js) ---------- */
+
+            body > div:has(> #addMeshBtn) {
+                background: var(--ink) !important;
+                color: var(--paper) !important;
+                font: 400 13px/1.4 var(--sans) !important;
+                padding: 16px !important;
+                border-radius: 2px !important;
+                min-width: 216px;
+                box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+            }
+            body > div:has(> #addMeshBtn)::before {
+                content: "Meshes";
+                display: block;
+                margin-bottom: 8px;
+                font: 600 11px var(--mono);
+                text-transform: uppercase;
+                letter-spacing: 0.08em;
+                color: var(--dim);
+            }
+            #addMeshBtn, #addBoxBtn {
+                font-size: 11px !important;
+                padding: 8px !important;
+                margin: 0 4px 0 0;
+            }
+            #addMeshBtn {
+                background: var(--signal);
+                border-color: var(--signal);
+                color: var(--ink-solid);
+            }
+            #addMeshBtn:hover { background: #ff7440; border-color: #ff7440; }
+
+            /* "or drag .glb files onto the page" */
+            body > div:has(> #addMeshBtn) > div {
+                margin-top: 8px !important;
+                opacity: 1 !important;
+                font-size: 11px !important;
+                color: var(--dim);
+            }
+
+            /* Mesh list rows: spacing only, no boxes */
+            #meshList:not(:empty) {
+                margin-top: 16px !important;
+                padding-top: 8px !important;
+                border-top: 1px solid var(--rule);
+            }
+            #meshList li {
+                margin-top: 4px !important;
+                font-size: 13px;
+            }
+            #meshList button {
+                border-color: transparent;
+                color: var(--dim);
+                padding: 4px !important;
+            }
+            #meshList button:hover {
+                color: var(--laser);
+                border-color: transparent;
+                background: transparent;
+            }
+            #meshList button:last-child:hover { color: var(--signal); }
+
+            /* ---------- Controls toggle (top right) ---------- */
+
+            #helpBtn {
+                position: fixed;
+                top: 12px;
+                right: 12px;
+                z-index: 20;
+                padding: 8px 16px;
+                background: var(--ink);
+                border-color: transparent;
+                box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+            }
+            #helpBtn span { color: var(--signal); }
+
+            /* ---------- Controls dialog ---------- */
+
+            #helpOverlay {
+                position: fixed;
+                inset: 0;
+                z-index: 100;
+                display: none;
+                align-items: center;
+                justify-content: center;
+                background: rgba(14, 16, 18, 0.45);
+            }
+            #helpOverlay.open { display: flex; }
+
+            #helpDialog {
+                position: relative;
+                box-sizing: border-box;
+                width: min(1040px, calc(100vw - 32px));
+                max-height: calc(100vh - 32px);
+                overflow-y: auto;
+                padding: 32px;
+                background: rgba(14, 16, 18, 0.96);
+                color: var(--paper);
+                border-radius: 2px;
+                box-shadow: 0 16px 64px rgba(0, 0, 0, 0.5);
+                font: 400 13px/1.45 var(--sans);
+            }
+
+            #helpDialog .eyebrow {
+                margin: 0 0 4px;
+                font: 600 11px var(--mono);
+                text-transform: uppercase;
+                letter-spacing: 0.08em;
+                color: var(--dim);
+            }
+            #helpDialog h2 {
+                margin: 0;
+                font: 600 22px/1.2 var(--sans);
+            }
+            #helpDialog .lede {
+                margin: 8px 0 0;
+                max-width: 60ch;
+                font-size: 15px;
+                color: var(--dim);
+            }
+
+            #helpDialog .cols {
+                display: grid;
+                grid-template-columns: repeat(3, 1fr);
+                gap: 32px;
+                margin-top: 32px;
+                padding-top: 16px;
+                border-top: 1px solid var(--rule);
+            }
+            @media (max-width: 820px) {
+                #helpDialog .cols { grid-template-columns: 1fr; }
+            }
+
+            #helpDialog h3 {
+                margin: 0 0 16px;
+                font: 600 11px var(--mono);
+                text-transform: uppercase;
+                letter-spacing: 0.08em;
+            }
+            #helpDialog h3.left  { color: var(--signal); }
+            #helpDialog h3.right { color: var(--laser); }
+            #helpDialog h3.plain { color: var(--paper); }
+            #helpDialog h3:not(:first-child) { margin-top: 32px; }
+
+            #helpDialog dl { margin: 0; }
+            #helpDialog dt {
+                font: 500 11px/1.4 var(--mono);
+                text-transform: uppercase;
+                letter-spacing: 0.08em;
+                color: var(--paper);
+            }
+            #helpDialog dt.mesh { color: var(--laser); }
+            #helpDialog dt .then { color: var(--dim); }
+            #helpDialog dd {
+                margin: 4px 0 16px;
+                color: var(--dim);
+            }
+            #helpDialog dd:last-child { margin-bottom: 0; }
+
+            #helpDialog .foot {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 16px;
+                margin-top: 32px;
+                padding-top: 16px;
+                border-top: 1px solid var(--rule);
+            }
+            #helpDialog .foot p {
+                margin: 0;
+                color: var(--dim);
+            }
+            #helpDialog .foot strong { color: var(--paper); font-weight: 600; }
+
+            #helpClose {
+                flex: none;
+                font-size: 13px;
+                padding: 8px 16px;
+                background: var(--signal);
+                border-color: var(--signal);
+                color: var(--ink-solid);
+            }
+            #helpClose:hover { background: #ff7440; border-color: #ff7440; }
+
+            #helpX {
+                position: absolute;
+                top: 16px;
+                right: 16px;
+                border-color: transparent;
+                color: var(--dim);
+            }
+            #helpX:hover { color: var(--paper); background: transparent; border-color: transparent; }
         </style>
         <script type="importmap">
         {
@@ -14,6 +284,114 @@
         </script>
     </head>
     <body>
+        <button id="helpBtn" type="button" aria-haspopup="dialog">Controls <span>[?]</span></button>
+
+        <div id="helpOverlay" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+            <div id="helpDialog">
+                <button id="helpX" type="button" aria-label="Close">Close ✕</button>
+
+                <p class="eyebrow">websplat · area planner</p>
+                <h2 id="helpTitle">Controls</h2>
+                <p class="lede">Read this before you put the headset on. Once you enter AR or VR, this page isn't visible.</p>
+
+                <div class="cols">
+                    <section>
+                        <h3 class="left">Left controller</h3>
+                        <dl>
+                            <dt>Trigger</dt>
+                            <dd>Move forward</dd>
+                            <dt>Grip</dt>
+                            <dd>Move backward</dd>
+                            <dt>Stick ↕</dt>
+                            <dd>Move up / down</dd>
+                            <dt>Y</dt>
+                            <dd>Spawn a 1 × 0.5 × 0.5 m test box in front of you</dd>
+                        </dl>
+
+                        <h3 class="plain">Both hands</h3>
+                        <dl>
+                            <dt>X + A <span class="then">hold</span></dt>
+                            <dd>Move your hands apart or together to scale the splat around them</dd>
+                        </dl>
+                    </section>
+
+                    <section>
+                        <h3 class="right">Right controller</h3>
+                        <dl>
+                            <dt>Stick ↔</dt>
+                            <dd>Turn</dd>
+                            <dt>Grip <span class="then">hold</span></dt>
+                            <dd>Grab the splat and move it with your hand</dd>
+                            <dt>Grip <span class="then">+</span> Stick ↔</dt>
+                            <dd>Rotate the splat (it stays upright)</dd>
+                            <dt>Grip <span class="then">+</span> Stick ↕</dt>
+                            <dd>Push the splat away / pull it closer</dd>
+                            <dt class="mesh">Point at a mesh</dt>
+                            <dd>Laser turns cyan</dd>
+                            <dt class="mesh">Trigger <span class="then">hold</span></dt>
+                            <dd>Drag the mesh along the laser (laser turns green)</dd>
+                            <dt class="mesh">Trigger <span class="then">+</span> Stick ↔ / ↕</dt>
+                            <dd>Rotate the mesh / push it away or pull it closer</dd>
+                            <dt>B</dt>
+                            <dd>Bring the last-added mesh in front of you</dd>
+                        </dl>
+                    </section>
+
+                    <section>
+                        <h3 class="plain">On this page</h3>
+                        <dl>
+                            <dt>Add mesh (.glb)</dt>
+                            <dd>Load a mesh from your device, or drag .glb files onto the page</dd>
+                            <dt>Add box</dt>
+                            <dd>Add the same test box as Y</dd>
+                            <dt>Enter AR</dt>
+                            <dd>Passthrough on: the real room shows behind the splat</dd>
+                            <dt>Enter VR</dt>
+                            <dd>Passthrough off: dark background, so gaps in the splat stay dark</dd>
+                        </dl>
+                    </section>
+                </div>
+
+                <div class="foot">
+                    <p><strong>Scale the splat to real size first.</strong> Meshes always stay at true size, 1 unit = 1 m.</p>
+                    <button id="helpClose" type="button">Got it</button>
+                </div>
+            </div>
+        </div>
+
+        <script>
+            // Controls dialog. Independent of main.js: it only shows / hides the overlay above.
+            (function () {
+                var overlay = document.getElementById('helpOverlay');
+                var dialog = document.getElementById('helpDialog');
+                var closeBtn = document.getElementById('helpClose');
+                var SEEN_KEY = 'websplat-controls-seen';
+
+                function open() {
+                    overlay.classList.add('open');
+                    dialog.scrollTop = 0;
+                    closeBtn.focus({ preventScroll: true });
+                }
+                function close() {
+                    overlay.classList.remove('open');
+                    try { localStorage.setItem(SEEN_KEY, '1'); } catch (e) {}
+                }
+
+                document.getElementById('helpBtn').addEventListener('click', open);
+                document.getElementById('helpX').addEventListener('click', close);
+                closeBtn.addEventListener('click', close);
+                overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
+                document.addEventListener('keydown', function (e) {
+                    if (e.key === 'Escape' && overlay.classList.contains('open')) close();
+                });
+
+                // Show automatically on the first visit
+                var seen = false;
+                try { seen = localStorage.getItem(SEEN_KEY) === '1'; } catch (e) {}
+                if (!seen) open();
+            })();
+        </script>
+
         <script type="module" src="main.js"></script>
     </body>
 </html>
